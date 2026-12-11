@@ -1,0 +1,17 @@
+{
+  "name": "habit-tracker",
+  "version": "1.0.0",
+  "description": "用 LINE 記錄生活習慣，網頁看頻率、改錯誤",
+  "private": true,
+  "main": "server.js",
+  "engines": {
+    "node": ">=22.13"
+  },
+  "scripts": {
+    "start": "node --disable-warning=ExperimentalWarning server.js",
+    "dev": "node --disable-warning=ExperimentalWarning --watch server.js",
+    "test": "node --disable-warning=ExperimentalWarning --test test/*.test.js",
+    "demo": "node --disable-warning=ExperimentalWarning demo.js"
+  },
+  "license": "MIT"
+}
