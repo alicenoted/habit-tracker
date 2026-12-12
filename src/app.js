@@ -61,8 +61,26 @@ const numOrNull = (v, field) => {
 
 function createApp({ store, config, lineClient, now = () => new Date() }) {
   const tz = config.tz;
-  const bot = createBot({ store, tz, publicUrl: config.publicUrl, allowedUserIds: config.allowedUserIds, now });
-  const auth = createAuth({ password: config.dashboardPassword, secret: config.sessionSecret || config.lineChannelSecret });
+  const auth = createAuth({
+    password: config.dashboardPassword,
+    secret: config.sessionSecret || config.lineChannelSecret,
+    lineLogin: !!config.lineChannelSecret,
+  });
+
+  /** 產生 LINE 登入連結（一次性 nonce 存進資料庫，10 分鐘內有效） */
+  async function issueLoginLink(userId) {
+    if (!config.publicUrl) return null;
+    const nonce = auth.newNonce();
+    const expMs = now().getTime() + auth.LINK_TTL_MS;
+    await store.createLoginToken({ nonce, line_user_id: userId, expires_at: new Date(expMs).toISOString() });
+    const token = auth.issueLinkToken({ userId, nonce, expMs });
+    // openExternalBrowser=1：讓 LINE 用手機預設瀏覽器開，而不是 LINE 內建瀏覽器
+    return `${config.publicUrl}/?login=${encodeURIComponent(token)}&openExternalBrowser=1`;
+  }
+
+  const bot = createBot({
+    store, tz, publicUrl: config.publicUrl, allowedUserIds: config.allowedUserIds, now, issueLoginLink,
+  });
 
   const withLocal = (r) => r && { ...r, local: T.localDateTime(new Date(r.occurred_at), tz) };
 
@@ -133,22 +151,37 @@ function createApp({ store, config, lineClient, now = () => new Date() }) {
     const p = url.pathname;
 
     if (p === '/api/session' && method === 'GET') {
-      return send(res, 200, { authed: auth.isAuthed(req), authRequired: auth.enabled, tz });
+      return send(res, 200, {
+        authed: auth.isAuthed(req, now().getTime()), authRequired: auth.enabled,
+        passwordLogin: auth.passwordLogin, lineLogin: auth.lineLogin, tz,
+      });
     }
     if (p === '/api/login' && method === 'POST') {
       const body = parseJson(await readBody(req, 4096));
-      if (!auth.enabled) return send(res, 200, { ok: true });
+      if (!auth.passwordLogin) throw new HttpError(400, '沒有啟用密碼登入，請在 LINE 傳「網址」取得登入連結');
       if (!auth.checkPassword(body.password || '')) {
         await new Promise((r) => setTimeout(r, 500)); // 減緩暴力猜測
         throw new HttpError(401, '密碼錯誤');
       }
-      return send(res, 200, { ok: true }, { 'set-cookie': auth.cookieHeader(req, auth.issue()) });
+      return send(res, 200, { ok: true }, { 'set-cookie': auth.cookieHeader(req, auth.issue(now().getTime())) });
+    }
+    if (p === '/api/login-link' && method === 'POST') {
+      // 網頁打開 /?login=… 後由 JavaScript 呼叫這裡；LINE 產生連結預覽時只會抓網頁、不會執行 JS，所以不會把連結用掉
+      const body = parseJson(await readBody(req, 4096));
+      const fail = () => new HttpError(401, '登入連結已失效或已經用過，請在 LINE 重新傳「網址」');
+      const t = auth.lineLogin ? auth.verifyLinkToken(body.token, now().getTime()) : null;
+      if (!t) throw fail();
+      const allowed = config.allowedUserIds || [];
+      if (allowed.length && !allowed.includes(t.userId)) throw fail();
+      const row = await store.consumeLoginToken(t.nonce);
+      if (!row || row.line_user_id !== t.userId) throw fail();
+      return send(res, 200, { ok: true }, { 'set-cookie': auth.cookieHeader(req, auth.issue(now().getTime())) });
     }
     if (p === '/api/logout' && method === 'POST') {
       return send(res, 200, { ok: true }, { 'set-cookie': auth.cookieHeader(req, '', 0) });
     }
 
-    if (!auth.isAuthed(req)) throw new HttpError(401, '請先登入');
+    if (!auth.isAuthed(req, now().getTime())) throw new HttpError(401, '請先登入');
 
     // 防 CSRF：會改資料的請求一律要求 JSON（跨站表單送不出 application/json）
     if (method !== 'GET' && !(req.headers['content-type'] || '').includes('application/json')) {

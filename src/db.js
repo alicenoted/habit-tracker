@@ -56,6 +56,11 @@ function openDb(file = ':memory:', { seed = true } = {}) {
     );
     CREATE INDEX IF NOT EXISTS idx_records_occurred ON records(occurred_at);
     CREATE INDEX IF NOT EXISTS idx_records_category ON records(category_id, occurred_at);
+    CREATE TABLE IF NOT EXISTS login_tokens (   -- LINE 登入連結的一次性 nonce
+      nonce TEXT PRIMARY KEY,
+      line_user_id TEXT NOT NULL,
+      expires_at TEXT NOT NULL
+    );
   `);
   if (seed && db.prepare('SELECT COUNT(*) AS n FROM categories').get().n === 0) {
     const ins = db.prepare(`INSERT INTO categories (name, emoji, keywords, unit, target_per_week, sort) VALUES (?, ?, ?, ?, ?, ?)`);
@@ -146,6 +151,18 @@ class Store {
   async lastRecordOfUser(lineUserId) {
     return plain(this.db.prepare(
       'SELECT * FROM records WHERE line_user_id = ? ORDER BY created_at DESC, id DESC LIMIT 1').get(lineUserId));
+  }
+
+  // ---------- 登入連結 ----------
+  async createLoginToken({ nonce, line_user_id, expires_at }) {
+    this.db.prepare('DELETE FROM login_tokens WHERE expires_at < ?').run(nowIso());
+    this.db.prepare('INSERT INTO login_tokens (nonce, line_user_id, expires_at) VALUES (?, ?, ?)').run(nonce, line_user_id, expires_at);
+  }
+
+  /** 用掉一個 nonce：存在就刪除並回傳那一列，不存在（或已用過）回傳 null */
+  async consumeLoginToken(nonce) {
+    const row = this.db.prepare('DELETE FROM login_tokens WHERE nonce = ? RETURNING *').get(nonce);
+    return plain(row);
   }
 
   /** 每個分類的總次數與最後一次時間（含未分類，category_id 為 null） */

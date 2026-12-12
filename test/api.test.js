@@ -146,8 +146,8 @@ test('統計 API', async () => {
   });
 });
 
-test('沒設密碼時不用登入；靜態檔不能跳出 public', async () => {
-  await withServer({ password: '' }, async ({ base }) => {
+test('沒設密碼也沒設 LINE 時不用登入（本機試玩）；靜態檔不能跳出 public', async () => {
+  await withServer({ password: '', lineSecret: '' }, async ({ base }) => {
     assert.equal((await fetch(`${base}/api/records`)).status, 200);
     assert.equal((await fetch(`${base}/healthz`)).status, 200);
     const res = await fetch(`${base}/..%2Fsrc%2Fapp.js`);

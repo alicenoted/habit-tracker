@@ -20,17 +20,17 @@ async function makeStore() {
   return store;
 }
 
-async function setup({ password = 'pw', allowedUserIds = [], nowLocal = [2026, 12, 11, 20, 30] } = {}) {
+async function setup({ password = 'pw', allowedUserIds = [], nowLocal = [2026, 12, 11, 20, 30], lineSecret = SECRET } = {}) {
   const store = await makeStore();
   let now = T.zonedTimeToUtc(...nowLocal, TZ);
   const replies = [];
   const lineClient = { reply: async (token, messages) => { replies.push({ token, messages }); } };
   const config = {
-    tz: TZ, lineChannelSecret: SECRET, dashboardPassword: password, sessionSecret: 's',
+    tz: TZ, lineChannelSecret: lineSecret, dashboardPassword: password, sessionSecret: 's',
     publicUrl: 'https://example.test', allowedUserIds,
   };
   const app = createApp({ store, config, lineClient, now: () => now });
-  return { store, app, replies, setNow: (d) => { now = d; }, config };
+  return { store, app, replies, setNow: (d) => { now = d; }, getNow: () => now, config };
 }
 
 function sign(body) {

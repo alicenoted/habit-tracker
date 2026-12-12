@@ -13,7 +13,8 @@ const store = createStore(config);
 const app = createApp({ store, config, lineClient: createLineClient(config.lineChannelAccessToken) });
 
 if (!config.lineChannelSecret) console.warn('⚠️  未設定 LINE_CHANNEL_SECRET：LINE webhook 會拒絕所有請求');
-if (!config.dashboardPassword) console.warn('⚠️  未設定 DASHBOARD_PASSWORD：網頁不需登入，任何人都看得到（只建議本機測試）');
+if (!config.dashboardPassword && !config.lineChannelSecret) console.warn('⚠️  沒有設定 LINE 也沒有密碼：網頁不需登入，任何人都看得到（只建議本機測試）');
+if (config.lineChannelSecret && !config.allowedUserIds.length) console.warn('⚠️  未設定 ALLOWED_USER_IDS：任何人都能記錄，且 Bot 不會發網頁登入連結');
 
 const server = app.server();
 server.listen(config.port, () => {

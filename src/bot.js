@@ -30,11 +30,11 @@ const HELP = [
   '・本週／本月：各類次數統計',
   '・復原：刪掉上一筆',
   '・分類：看分類與關鍵字',
-  '・網址：打開紀錄網頁',
+  '・網址：取得網頁登入連結',
   '・我的ID：查詢你的 LINE ID',
 ].join('\n');
 
-function createBot({ store, tz = 'Asia/Taipei', publicUrl = '', allowedUserIds = [], now = () => new Date() }) {
+function createBot({ store, tz = 'Asia/Taipei', publicUrl = '', allowedUserIds = [], now = () => new Date(), issueLoginLink = null }) {
   const allowed = new Set(allowedUserIds.filter(Boolean));
 
   function describe(rec) {
@@ -138,6 +138,24 @@ function createBot({ store, tz = 'Asia/Taipei', publicUrl = '', allowedUserIds =
     return text(lines.join('\n'));
   }
 
+  async function loginReply(userId) {
+    if (!allowed.size) {
+      // 還沒設定擁有者：不發登入連結，否則任何加 Bot 好友的人都能進網頁
+      return text([
+        '🔒 還沒設定這個 Bot 的擁有者，所以先不發網頁登入連結。',
+        '',
+        '請到 Vercel → Settings → Environment Variables 新增：',
+        'ALLOWED_USER_IDS = 下面這串 ID',
+        '存好後到 Deployments 按 Redeploy，再傳一次「網址」。',
+        '',
+        userId,
+      ].join('\n'));
+    }
+    const link = issueLoginLink ? await issueLoginLink(userId) : null;
+    if (!link) return text(publicUrl ? `🔗 ${publicUrl}` : '還沒設定網址（PUBLIC_URL）');
+    return text(`🔑 網頁登入連結（10 分鐘內有效、只能用一次）：\n${link}\n\n登入後這個瀏覽器會記住一年。`);
+  }
+
   async function handleText(userId, raw, event) {
     const cmd = raw.trim().toLowerCase().replace(/\s+/g, '');
     if (['說明', 'help', '?', '？', '指令', '使用說明'].includes(cmd)) return [text(HELP)];
@@ -145,9 +163,7 @@ function createBot({ store, tz = 'Asia/Taipei', publicUrl = '', allowedUserIds =
     if (['統計', '本週', '這週', '本周', '這周', 'week'].includes(cmd)) return [await statsReply('week')];
     if (['本月', '這個月', 'month'].includes(cmd)) return [await statsReply('month')];
     if (['分類', '類別', '關鍵字'].includes(cmd)) return [await categoriesReply()];
-    if (['網址', '網頁', '連結', 'dashboard', 'web'].includes(cmd)) {
-      return [text(publicUrl ? `🔗 ${publicUrl}` : '還沒設定網址（PUBLIC_URL）')];
-    }
+    if (['網址', '網頁', '連結', '登入', 'login', 'dashboard', 'web'].includes(cmd)) return [await loginReply(userId)];
     if (['我的id', 'myid', 'id'].includes(cmd)) return [text(`你的 LINE ID：\n${userId}`)];
     if (['復原', '取消', 'undo', '刪除上一筆', '刪掉上一筆'].includes(cmd)) {
       const last = await store.lastRecordOfUser(userId);

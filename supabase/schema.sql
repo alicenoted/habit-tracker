@@ -32,6 +32,13 @@ create index idx_records_occurred on public.records (occurred_at);
 create index idx_records_category on public.records (category_id, occurred_at);
 create index idx_records_user_created on public.records (line_user_id, created_at);
 
+-- LINE 登入連結的一次性 nonce（用過就刪除）
+create table public.login_tokens (
+  nonce text primary key,
+  line_user_id text not null,
+  expires_at timestamptz not null
+);
+
 create view public.category_totals with (security_invoker = true) as
   select category_id, count(*)::int as total, max(occurred_at) as last_at
   from public.records
@@ -40,7 +47,8 @@ create view public.category_totals with (security_invoker = true) as
 -- 只允許伺服器（secret / service_role key）存取；公開金鑰完全讀不到
 alter table public.categories enable row level security;
 alter table public.records enable row level security;
-revoke all on public.categories, public.records, public.category_totals from anon, authenticated;
+alter table public.login_tokens enable row level security;
+revoke all on public.categories, public.records, public.category_totals, public.login_tokens from anon, authenticated;
 
 insert into public.categories (name, emoji, unit, target_per_week, sort, keywords) values
   ('運動', '🏃', 'minutes', 3, 0, '跑步,慢跑,健身,重訓,游泳,瑜珈,瑜伽,騎車,單車,散步,健走,爬山,登山,打球,籃球,羽球,網球,桌球,有氧,拉筋,伸展,深蹲,gym'),

@@ -19,9 +19,9 @@
   - **金額**：`350元`、`$1,250`、`花了 200`；分類可設定「沒寫單位的數字」，所以 `買菜 350` 也行
 - 回覆「本週第幾次、距上次幾天、每週目標達成了沒」
 - 回覆附按鈕：**✏️ 改分類**、**↩️ 復原**；認不出分類時直接跳出分類按鈕讓你選
-- 指令：`今天`、`本週`、`本月`、`復原`、`分類`、`網址`、`我的ID`、`說明`
+- 指令：`今天`、`本週`、`本月`、`復原`、`分類`、`網址`（取得網頁登入連結）、`我的ID`、`說明`
 
-**網頁**
+**網頁**（不用密碼：在 LINE 傳「網址」拿一次性登入連結，登入後記住一年）
 - 總覽：每個習慣本週次數／每週目標進度、上次是幾天前、平均幾天一次、「比平常久了」提醒、每日熱度圖（點格子看當天紀錄）
 - 紀錄：依分類／日期／關鍵字篩選，點一筆就能改分類、時間、備註、時長、金額或刪除；也可手動新增
 - 分類：新增／修改／封存分類、關鍵字、每週目標
@@ -84,11 +84,10 @@ Supabase 專案 `habit-tracker` → **Project Settings → API Keys** → **Secr
 | `SUPABASE_SECRET_KEY` | 步驟 2 的 secret key |
 | `LINE_CHANNEL_SECRET` | 步驟 1 的 Channel secret |
 | `LINE_CHANNEL_ACCESS_TOKEN` | 步驟 1 的 access token |
-| `DASHBOARD_PASSWORD` | 自訂網頁登入密碼（**一定要設**） |
 | `NODEJS_HELPERS` | `0`（讓程式能讀到 LINE 簽章用的原始內容） |
 | `ALLOWED_USER_IDS` | 先留空，步驟 5 再填 |
 
-4. Deploy。完成後打開 `https://<專案名>.vercel.app`，應該看到登入畫面
+4. Deploy。完成後打開 `https://<專案名>.vercel.app`，應該看到「在 LINE 傳『網址』給 Bot」的登入畫面
 
 > 之後每次推到 `main` 都會自動重新部署。
 
@@ -96,8 +95,12 @@ Supabase 專案 `habit-tracker` → **Project Settings → API Keys** → **Secr
 LINE Developers → Messaging API → **Webhook URL** 填 `https://<專案名>.vercel.app/webhook` → **Verify** → 打開 **Use webhook**。
 要用正式網址（`<專案名>.vercel.app`），不要用每次部署產生的預覽網址，預覽網址有 Vercel 登入保護，LINE 進不去。
 
-### 5. 鎖定只有你能用
-加 Bot 好友，傳「我的ID」，把回覆的 ID 填進 Vercel 的 `ALLOWED_USER_IDS`，然後到 Deployments 按 **Redeploy**（環境變數要重新部署才生效）。
+### 5. 設定擁有者並登入網頁
+1. 加 Bot 好友，傳「**網址**」。第一次會回覆你的 LINE ID 和設定說明
+2. 到 Vercel → Settings → Environment Variables 新增 `ALLOWED_USER_IDS` = 那串 ID，然後到 Deployments 按 **Redeploy**（環境變數要重新部署才生效）
+3. 再傳一次「網址」，Bot 會回**一次性登入連結**（10 分鐘內有效、只能用一次），點了就登入，這個瀏覽器會記住一年
+
+從此只有你能記錄、只有你拿得到登入連結。換手機或清掉瀏覽器資料時，再傳一次「網址」即可。
 
 ### 其他部署方式
 也可以自己架（Docker / VPS / NAS）：不設 Supabase 變數時會改用本機 SQLite（`DB_PATH`），需要持久化硬碟；資料夾裡有 `Dockerfile`（資料在 `/data`）。
@@ -107,9 +110,9 @@ LINE Developers → Messaging API → **Webhook URL** 填 `https://<專案名>.v
 | 變數 | 說明 |
 |---|---|
 | `LINE_CHANNEL_SECRET` / `LINE_CHANNEL_ACCESS_TOKEN` | 必填 |
-| `DASHBOARD_PASSWORD` | 強烈建議，沒設的話網頁任何人都看得到 |
+| `ALLOWED_USER_IDS` | 擁有者的 LINE ID（逗號分隔）。只有他們能記錄、能拿到網頁登入連結 |
+| `DASHBOARD_PASSWORD` | 選填。想同時用密碼登入時才設；不設就只用 LINE 登入連結 |
 | `SUPABASE_URL` / `SUPABASE_SECRET_KEY` | 用 Supabase 時必填（也接受舊名 `SUPABASE_SERVICE_ROLE_KEY`） |
-| `ALLOWED_USER_IDS` | 只允許這些 LINE ID 記錄，逗號分隔 |
 | `PUBLIC_URL` | LINE 傳「網址」時回覆的網址；Vercel 上會自動用正式網址 |
 | `SESSION_SECRET` | 選填，簽登入 cookie 用；沒設會由密碼與 LINE secret 推導 |
 | `TIMEZONE` | 預設 `Asia/Taipei` |
@@ -145,7 +148,7 @@ test/             node --test 測試
 
 ## API
 
-全部需要登入（有設 `DASHBOARD_PASSWORD` 時）；修改類請求需 `Content-Type: application/json`。
+全部需要登入（有設 LINE channel secret 或 `DASHBOARD_PASSWORD` 時）；修改類請求需 `Content-Type: application/json`。
 
 | 方法 | 路徑 | 說明 |
 |---|---|---|

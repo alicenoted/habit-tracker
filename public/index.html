@@ -11,12 +11,19 @@
 </head>
 <body>
   <div id="login" class="login" hidden>
-    <form id="login-form" class="card login-card">
+    <div class="card login-card">
       <h1>📒 生活習慣紀錄</h1>
-      <label>密碼<input type="password" name="password" autocomplete="current-password" required autofocus></label>
-      <button class="btn primary" type="submit">登入</button>
+      <p id="login-busy" class="muted" hidden>登入中…</p>
+      <div id="line-login-help" class="line-help" hidden>
+        <p class="line-step"><span class="line-badge">LINE</span>傳「<b>網址</b>」給 Bot</p>
+        <p class="muted small">點它回覆的登入連結就能進來（連結 10 分鐘內有效、只能用一次）。登入後這個瀏覽器會記住一年。</p>
+      </div>
+      <form id="login-form" hidden>
+        <label>或輸入密碼<input type="password" name="password" autocomplete="current-password" required></label>
+        <button class="btn primary" type="submit">登入</button>
+      </form>
       <p class="error" id="login-error" role="alert"></p>
-    </form>
+    </div>
   </div>
 
   <div id="app" hidden>

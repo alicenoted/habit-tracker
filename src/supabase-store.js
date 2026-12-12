@@ -143,6 +143,18 @@ class SupabaseStore {
     return rows.map((t) => ({ category_id: t.category_id, total: Number(t.total), last_at: iso(t.last_at) }));
   }
 
+  // ---------- 登入連結 ----------
+  async createLoginToken({ nonce, line_user_id, expires_at }) {
+    await this.req('DELETE', 'login_tokens', { query: [['expires_at', `lt.${new Date().toISOString()}`]] });
+    await this.req('POST', 'login_tokens', { body: { nonce, line_user_id, expires_at } });
+  }
+
+  /** 用掉一個 nonce：DELETE ... RETURNING 是原子操作，同一個連結只有第一次會成功 */
+  async consumeLoginToken(nonce) {
+    const rows = await this.req('DELETE', 'login_tokens', { query: [['nonce', `eq.${nonce}`]], prefer: 'return=representation' });
+    return rows[0] ? { ...rows[0], expires_at: iso(rows[0].expires_at) } : null;
+  }
+
   /** 篩選條件同 db.js：from/to 為 UTC ISO（from 含、to 不含） */
   async listRecords(f = {}) {
     const limit = Math.min(Number(f.limit) || 500, 5000);

@@ -30,7 +30,7 @@ async function api(path, { method = 'GET', body } = {}) {
     credentials: 'same-origin',
   });
   const data = await res.json().catch(() => ({}));
-  if (res.status === 401 && path !== '/api/login') { showLogin(); throw new Error(data.error || '請先登入'); }
+  if (res.status === 401 && !path.startsWith('/api/login')) { showLogin(); throw new Error(data.error || '請先登入'); }
   if (!res.ok) throw new Error(data.error || `錯誤 ${res.status}`);
   return data;
 }
@@ -66,10 +66,15 @@ function addDays(ymd, n) {
 }
 
 // ---------- 登入 ----------
-function showLogin() {
+function showLogin(message = '') {
+  const s = state.session || {};
   $('#app').hidden = true;
   $('#login').hidden = false;
-  $('#login-form [name=password]').focus();
+  $('#login-busy').hidden = true;
+  $('#line-login-help').hidden = !s.lineLogin;
+  $('#login-form').hidden = !s.passwordLogin;
+  $('#login-error').textContent = message;
+  if (s.passwordLogin && !s.lineLogin) $('#login-form [name=password]').focus();
 }
 
 $('#login-form').addEventListener('submit', async (e) => {
@@ -395,8 +400,19 @@ $('#add-category').addEventListener('click', () => {
 
 // ---------- 啟動 ----------
 async function start() {
+  // 從 LINE 登入連結進來：網址帶有 ?login=…，先從網址列拿掉（避免留在瀏覽紀錄），再換成登入 cookie
+  const params = new URLSearchParams(location.search);
+  const token = params.get('login');
+  let loginError = '';
+  if (token) {
+    history.replaceState(null, '', location.pathname + location.hash);
+    $('#login').hidden = false;
+    $('#login-busy').hidden = false;
+    try { await api('/api/login-link', { method: 'POST', body: { token } }); } catch (err) { loginError = err.message; }
+  }
   const s = await api('/api/session');
-  if (!s.authed) return showLogin();
+  state.session = s;
+  if (!s.authed) return showLogin(loginError);
   $('#login').hidden = true;
   $('#app').hidden = false;
   $('#logout').hidden = !s.authRequired;
