@@ -42,7 +42,7 @@
 需要 Node.js 22.13 以上，**不用 `npm install`**（零套件依賴，資料庫用 Node 內建 SQLite）。
 
 ```bash
-cd habit-tracker
+git clone https://github.com/alicenoted/habit-tracker.git && cd habit-tracker
 npm run demo      # 產生 8 週示範資料，開 http://localhost:3000
 npm test          # 單元＋整合測試
 ```
@@ -74,8 +74,8 @@ Supabase 專案 `habit-tracker` → **Project Settings → API Keys** → **Secr
 這把金鑰等於資料庫的萬能鑰匙，**只放進 Vercel 的環境變數，不要貼到任何其他地方**。
 
 ### 3. 在 Vercel 匯入專案
-1. [vercel.com/new](https://vercel.com/new) → Import `alicenoted/me-a-game`
-2. **Root Directory** 選 `habit-tracker`，Framework Preset 選 **Other**（其餘設定由 `vercel.json` 決定）
+1. [vercel.com/new](https://vercel.com/new) → Import `alicenoted/habit-tracker`
+2. Framework Preset 選 **Other**（其餘設定由 `vercel.json` 決定，Root Directory 保持預設）
 3. **Environment Variables** 加入：
 
 | 變數 | 值 |
@@ -90,7 +90,7 @@ Supabase 專案 `habit-tracker` → **Project Settings → API Keys** → **Secr
 
 4. Deploy。完成後打開 `https://<專案名>.vercel.app`，應該看到登入畫面
 
-> Vercel 只會部署 repo 的 `main` 分支當正式版，所以程式要先合併到 `main`。
+> 之後每次推到 `main` 都會自動重新部署。
 
 ### 4. 設定 LINE Webhook
 LINE Developers → Messaging API → **Webhook URL** 填 `https://<專案名>.vercel.app/webhook` → **Verify** → 打開 **Use webhook**。
