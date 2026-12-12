@@ -10,6 +10,7 @@ const { verifySignature } = require('./line');
 const { createBot } = require('./bot');
 const { createAuth } = require('./auth');
 const { computeStats } = require('./stats');
+const { isUniqueViolation } = require('./db');
 
 const PUBLIC_DIR = path.join(__dirname, '..', 'public');
 const MIME = {
@@ -65,17 +66,18 @@ function createApp({ store, config, lineClient, now = () => new Date() }) {
 
   const withLocal = (r) => r && { ...r, local: T.localDateTime(new Date(r.occurred_at), tz) };
 
-  function categoryExists(id) {
+  async function categoryExists(id) {
     if (id === null) return true;
-    if (!store.getCategory(id)) throw new HttpError(400, '分類不存在');
+    if (!(await store.getCategory(id))) throw new HttpError(400, '分類不存在');
     return true;
   }
 
-  function recordInput(body, { partial }) {
+  async function recordInput(body, { partial }) {
     const out = {};
     if ('category_id' in body) {
       out.category_id = body.category_id === null || body.category_id === '' ? null : Number(body.category_id);
-      categoryExists(out.category_id);
+      if (!Number.isInteger(out.category_id)) throw new HttpError(400, '分類不存在');
+      await categoryExists(out.category_id);
     }
     if ('local' in body) {
       const d = T.parseLocalDateTime(body.local, tz);
@@ -118,9 +120,9 @@ function createApp({ store, config, lineClient, now = () => new Date() }) {
     return out;
   }
 
-  function uniqueNameGuard(fn) {
-    try { return fn(); } catch (e) {
-      if (/UNIQUE/.test(e.message)) throw new HttpError(409, '已經有同名的分類');
+  async function uniqueNameGuard(fn) {
+    try { return await fn(); } catch (e) {
+      if (isUniqueViolation(e)) throw new HttpError(409, '已經有同名的分類');
       throw e;
     }
   }
@@ -154,25 +156,25 @@ function createApp({ store, config, lineClient, now = () => new Date() }) {
     }
 
     if (p === '/api/stats' && method === 'GET') {
-      return send(res, 200, computeStats(store, { now: now(), tz, days: url.searchParams.get('days') }));
+      return send(res, 200, await computeStats(store, { now: now(), tz, days: url.searchParams.get('days') }));
     }
 
     if (p === '/api/categories') {
-      if (method === 'GET') return send(res, 200, store.listCategories());
+      if (method === 'GET') return send(res, 200, await store.listCategories());
       if (method === 'POST') {
         const input = categoryInput(parseJson(await readBody(req)), { partial: false });
-        return send(res, 201, uniqueNameGuard(() => store.createCategory(input)));
+        return send(res, 201, await uniqueNameGuard(() => store.createCategory(input)));
       }
     }
     let m = /^\/api\/categories\/(\d+)$/.exec(p);
     if (m) {
       const id = Number(m[1]);
-      if (!store.getCategory(id)) throw new HttpError(404, '找不到分類');
+      if (!(await store.getCategory(id))) throw new HttpError(404, '找不到分類');
       if (method === 'PATCH') {
         const input = categoryInput(parseJson(await readBody(req)), { partial: true });
-        return send(res, 200, uniqueNameGuard(() => store.updateCategory(id, input)));
+        return send(res, 200, await uniqueNameGuard(() => store.updateCategory(id, input)));
       }
-      if (method === 'DELETE') { store.deleteCategory(id); return send(res, 200, { ok: true }); }
+      if (method === 'DELETE') { await store.deleteCategory(id); return send(res, 200, { ok: true }); }
     }
 
     if (p === '/api/records') {
@@ -190,23 +192,24 @@ function createApp({ store, config, lineClient, now = () => new Date() }) {
         const c = q.get('category');
         if (c === 'none') f.categoryId = 'none';
         else if (c) f.categoryId = Number(c);
-        return send(res, 200, store.listRecords(f).map(withLocal));
+        return send(res, 200, (await store.listRecords(f)).map(withLocal));
       }
       if (method === 'POST') {
-        const input = recordInput(parseJson(await readBody(req)), { partial: false });
-        return send(res, 201, withLocal(store.createRecord({ ...input, source: 'web' })));
+        const input = await recordInput(parseJson(await readBody(req)), { partial: false });
+        return send(res, 201, withLocal(await store.createRecord({ ...input, source: 'web' })));
       }
     }
     m = /^\/api\/records\/(\d+)$/.exec(p);
     if (m) {
       const id = Number(m[1]);
-      if (!store.getRecord(id)) throw new HttpError(404, '找不到紀錄');
-      if (method === 'GET') return send(res, 200, withLocal(store.getRecord(id)));
+      const existing = await store.getRecord(id);
+      if (!existing) throw new HttpError(404, '找不到紀錄');
+      if (method === 'GET') return send(res, 200, withLocal(existing));
       if (method === 'PATCH') {
-        const input = recordInput(parseJson(await readBody(req)), { partial: true });
-        return send(res, 200, withLocal(store.updateRecord(id, input)));
+        const input = await recordInput(parseJson(await readBody(req)), { partial: true });
+        return send(res, 200, withLocal(await store.updateRecord(id, input)));
       }
-      if (method === 'DELETE') { store.deleteRecord(id); return send(res, 200, { ok: true }); }
+      if (method === 'DELETE') { await store.deleteRecord(id); return send(res, 200, { ok: true }); }
     }
 
     throw new HttpError(404, '找不到這個 API');
@@ -218,15 +221,16 @@ function createApp({ store, config, lineClient, now = () => new Date() }) {
       throw new HttpError(401, 'invalid signature');
     }
     const payload = parseJson(raw);
-    send(res, 200, { ok: true }); // 先回 200，LINE 要求快速回應
+    // 處理完才回 200：Vercel 等 serverless 平台在回應後可能會凍結程式
     for (const event of payload.events || []) {
       try {
-        const messages = bot.handleEvent(event);
+        const messages = await bot.handleEvent(event);
         if (messages.length && event.replyToken) await lineClient.reply(event.replyToken, messages);
       } catch (err) {
         console.error('[webhook] 處理事件失敗', err);
       }
     }
+    send(res, 200, { ok: true });
   }
 
   function serveStatic(req, res, url) {

@@ -3,7 +3,7 @@
 
 const T = require('./time');
 
-function computeStats(store, { now = new Date(), tz = 'Asia/Taipei', days = 28 } = {}) {
+async function computeStats(store, { now = new Date(), tz = 'Asia/Taipei', days = 28 } = {}) {
   days = Math.max(7, Math.min(Number(days) || 28, 366));
   const today = T.localDate(now, tz);
   const ws = T.weekStart(today);
@@ -13,10 +13,10 @@ function computeStats(store, { now = new Date(), tz = 'Asia/Taipei', days = 28 }
   const intervalStart = T.addDays(today, -89); // 平均間隔看最近 90 天
   const earliest = [gridStart, intervalStart, lws, ms].sort()[0];
 
-  const records = store.listRecords({ from: T.startOfLocalDay(earliest, tz).toISOString(), limit: 5000 });
-  const totals = new Map(store.categoryTotals().map((t) => [t.category_id, t]));
+  const records = await store.listRecords({ from: T.startOfLocalDay(earliest, tz).toISOString(), limit: 5000 });
+  const totals = new Map((await store.categoryTotals()).map((t) => [t.category_id, t]));
 
-  const cats = store.listCategories().filter((c) => !c.archived || totals.has(c.id));
+  const cats = (await store.listCategories()).filter((c) => !c.archived || totals.has(c.id));
   if (totals.has(null)) cats.push({ id: null, name: '未分類', emoji: '❔', unit: '', target_per_week: null });
 
   const dayList = [];

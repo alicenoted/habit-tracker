@@ -4,7 +4,7 @@ const assert = require('node:assert/strict');
 const { setup, sign, textEvent, listen } = require('./helpers');
 
 async function withServer(opts, fn) {
-  const ctx = setup(opts);
+  const ctx = await setup(opts);
   const srv = await listen(ctx.app);
   try { await fn({ ...ctx, base: srv.base }); } finally { await srv.close(); }
 }
@@ -30,7 +30,7 @@ test('webhook：簽章錯誤 → 401；正確 → 200 並回覆', async () => {
     await new Promise((r) => setTimeout(r, 20));
     assert.equal(replies.length, 1);
     assert.match(replies[0].messages[0].text, /倒垃圾/);
-    assert.equal(store.listRecords().length, 1);
+    assert.equal((await store.listRecords()).length, 1);
   });
 });
 
@@ -88,7 +88,7 @@ test('紀錄 CRUD 與篩選', async () => {
     assert.equal((await fetch(`${base}/api/records/${rec.id}`, json(cookie, 'PATCH', { category_id: 999 }))).status, 400);
     assert.equal((await fetch(`${base}/api/records/${rec.id}`, json(cookie, 'PATCH', { local: 'yesterday' }))).status, 400);
 
-    store.createRecord({ category_id: null, occurred_at: '2026-12-11T01:00:00.000Z', note: '看牙醫' });
+    await store.createRecord({ category_id: null, occurred_at: '2026-12-11T01:00:00.000Z', note: '看牙醫' });
     let list = await (await fetch(`${base}/api/records?category=none`, { headers: { cookie } })).json();
     assert.equal(list.length, 1);
     list = await (await fetch(`${base}/api/records?from=2026-12-10&to=2026-12-10`, { headers: { cookie } })).json();
@@ -111,23 +111,23 @@ test('分類 CRUD：新增、同名 409、刪除後紀錄變未分類', async ()
     assert.equal((await fetch(`${base}/api/categories`, json(cookie, 'POST', { name: '冥想' }))).status, 409);
     assert.equal((await fetch(`${base}/api/categories`, json(cookie, 'POST', { name: '  ' }))).status, 400);
 
-    const r = store.createRecord({ category_id: cat.id, occurred_at: new Date().toISOString() });
+    const r = await store.createRecord({ category_id: cat.id, occurred_at: new Date().toISOString() });
     res = await fetch(`${base}/api/categories/${cat.id}`, json(cookie, 'PATCH', { target_per_week: 0, archived: true }));
     const upd = await res.json();
     assert.equal(upd.target_per_week, null);
-    assert.equal(upd.archived, 1);
+    assert.equal(upd.archived, true);
 
     assert.equal((await fetch(`${base}/api/categories/${cat.id}`, json(cookie, 'DELETE'))).status, 200);
-    assert.equal(store.getRecord(r.id).category_id, null);
+    assert.equal((await store.getRecord(r.id)).category_id, null);
   });
 });
 
 test('統計 API', async () => {
   await withServer({}, async ({ base, app }) => {
-    app.bot.handleEvent(textEvent('運動 30'));
-    app.bot.handleEvent(textEvent('12/8 運動'));
-    app.bot.handleEvent(textEvent('11/30 運動'));
-    app.bot.handleEvent(textEvent('看牙醫'));
+    await app.bot.handleEvent(textEvent('運動 30'));
+    await app.bot.handleEvent(textEvent('12/8 運動'));
+    await app.bot.handleEvent(textEvent('11/30 運動'));
+    await app.bot.handleEvent(textEvent('看牙醫'));
     const { cookie } = await login(base);
     const st = await (await fetch(`${base}/api/stats?days=28`, { headers: { cookie } })).json();
     assert.equal(st.today, '2026-12-11');

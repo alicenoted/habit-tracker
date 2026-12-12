@@ -1,7 +1,7 @@
 'use strict';
-// 資料層：Node.js 內建 SQLite（node:sqlite），不需要安裝任何套件。
+// 資料層（本機版）：Node.js 內建 SQLite（node:sqlite），不需要安裝任何套件。
+// 雲端版見 supabase-store.js，兩者提供相同的 async 介面。
 
-const { DatabaseSync } = require('node:sqlite');
 const fs = require('node:fs');
 const path = require('node:path');
 
@@ -24,6 +24,7 @@ const CATEGORY_FIELDS = ['name', 'emoji', 'keywords', 'unit', 'target_per_week',
 const RECORD_FIELDS = ['category_id', 'occurred_at', 'note', 'amount', 'duration_min'];
 
 function openDb(file = ':memory:', { seed = true } = {}) {
+  const { DatabaseSync } = require('node:sqlite'); // 延遲載入：用 Supabase 時不需要 node:sqlite
   if (file !== ':memory:') fs.mkdirSync(path.dirname(path.resolve(file)), { recursive: true });
   const db = new DatabaseSync(file);
   db.exec(`
@@ -56,15 +57,16 @@ function openDb(file = ':memory:', { seed = true } = {}) {
     CREATE INDEX IF NOT EXISTS idx_records_occurred ON records(occurred_at);
     CREATE INDEX IF NOT EXISTS idx_records_category ON records(category_id, occurred_at);
   `);
-  const store = new Store(db);
-  if (seed && store.countCategories() === 0) {
-    DEFAULT_CATEGORIES.forEach((c, i) => store.createCategory({ ...c, sort: i }));
+  if (seed && db.prepare('SELECT COUNT(*) AS n FROM categories').get().n === 0) {
+    const ins = db.prepare(`INSERT INTO categories (name, emoji, keywords, unit, target_per_week, sort) VALUES (?, ?, ?, ?, ?, ?)`);
+    DEFAULT_CATEGORIES.forEach((c, i) => ins.run(c.name, c.emoji, c.keywords, c.unit, c.target_per_week, i));
   }
-  return store;
+  return new Store(db);
 }
 
 const nowIso = () => new Date().toISOString();
 const plain = (row) => (row ? { ...row } : null);
+const catRow = (row) => (row ? { ...row, archived: !!row.archived } : null);
 
 class Store {
   constructor(db) { this.db = db; }
@@ -72,20 +74,20 @@ class Store {
   close() { this.db.close(); }
 
   // ---------- 分類 ----------
-  countCategories() {
+  async countCategories() {
     return this.db.prepare('SELECT COUNT(*) AS n FROM categories').get().n;
   }
 
-  listCategories({ includeArchived = true } = {}) {
+  async listCategories({ includeArchived = true } = {}) {
     const where = includeArchived ? '' : 'WHERE archived = 0';
-    return this.db.prepare(`SELECT * FROM categories ${where} ORDER BY sort, id`).all().map(plain);
+    return this.db.prepare(`SELECT * FROM categories ${where} ORDER BY sort, id`).all().map(catRow);
   }
 
-  getCategory(id) {
-    return plain(this.db.prepare('SELECT * FROM categories WHERE id = ?').get(id));
+  async getCategory(id) {
+    return catRow(this.db.prepare('SELECT * FROM categories WHERE id = ?').get(id));
   }
 
-  createCategory(c) {
+  async createCategory(c) {
     const sort = c.sort ?? (this.db.prepare('SELECT COALESCE(MAX(sort), -1) + 1 AS s FROM categories').get().s);
     const r = this.db.prepare(`INSERT INTO categories (name, emoji, keywords, unit, target_per_week, sort, archived)
       VALUES (?, ?, ?, ?, ?, ?, ?)`).run(
@@ -93,7 +95,7 @@ class Store {
     return this.getCategory(Number(r.lastInsertRowid));
   }
 
-  updateCategory(id, patch) {
+  async updateCategory(id, patch) {
     const keys = Object.keys(patch).filter((k) => CATEGORY_FIELDS.includes(k));
     if (keys.length) {
       const vals = keys.map((k) => (k === 'archived' ? (patch[k] ? 1 : 0) : patch[k]));
@@ -103,17 +105,17 @@ class Store {
   }
 
   /** 刪除分類：該分類的紀錄會變成「未分類」，不會被刪掉 */
-  deleteCategory(id) {
+  async deleteCategory(id) {
     this.db.prepare('UPDATE records SET category_id = NULL, updated_at = ? WHERE category_id = ?').run(nowIso(), id);
     return this.db.prepare('DELETE FROM categories WHERE id = ?').run(id).changes > 0;
   }
 
   // ---------- 紀錄 ----------
-  getRecord(id) {
+  async getRecord(id) {
     return plain(this.db.prepare('SELECT * FROM records WHERE id = ?').get(id));
   }
 
-  createRecord(r) {
+  async createRecord(r) {
     const ts = nowIso();
     const res = this.db.prepare(`INSERT INTO records
       (category_id, occurred_at, note, amount, duration_min, raw_text, source, line_user_id, line_event_id, created_at, updated_at)
@@ -123,11 +125,11 @@ class Store {
     return this.getRecord(Number(res.lastInsertRowid));
   }
 
-  hasLineEvent(eventId) {
+  async hasLineEvent(eventId) {
     return !!this.db.prepare('SELECT 1 FROM records WHERE line_event_id = ?').get(eventId);
   }
 
-  updateRecord(id, patch) {
+  async updateRecord(id, patch) {
     const keys = Object.keys(patch).filter((k) => RECORD_FIELDS.includes(k));
     if (keys.length) {
       this.db.prepare(`UPDATE records SET ${keys.map((k) => `${k} = ?`).join(', ')}, updated_at = ? WHERE id = ?`)
@@ -136,18 +138,18 @@ class Store {
     return this.getRecord(id);
   }
 
-  deleteRecord(id) {
+  async deleteRecord(id) {
     return this.db.prepare('DELETE FROM records WHERE id = ?').run(id).changes > 0;
   }
 
   /** 某位 LINE 使用者最近一筆（用於「復原」） */
-  lastRecordOfUser(lineUserId) {
+  async lastRecordOfUser(lineUserId) {
     return plain(this.db.prepare(
       'SELECT * FROM records WHERE line_user_id = ? ORDER BY created_at DESC, id DESC LIMIT 1').get(lineUserId));
   }
 
   /** 每個分類的總次數與最後一次時間（含未分類，category_id 為 null） */
-  categoryTotals() {
+  async categoryTotals() {
     return this.db.prepare(
       'SELECT category_id, COUNT(*) AS total, MAX(occurred_at) AS last_at FROM records GROUP BY category_id').all().map(plain);
   }
@@ -157,7 +159,7 @@ class Store {
    * @param {{from?: string, to?: string, categoryId?: number|'none', q?: string, limit?: number}} f
    *   from/to 是 UTC ISO（from 含、to 不含）
    */
-  listRecords(f = {}) {
+  async listRecords(f = {}) {
     const where = [];
     const args = [];
     if (f.from) { where.push('occurred_at >= ?'); args.push(f.from); }
@@ -171,4 +173,18 @@ class Store {
   }
 }
 
-module.exports = { openDb, Store, DEFAULT_CATEGORIES };
+/** 是否為「違反唯一限制」的錯誤（SQLite 或 Postgres） */
+function isUniqueViolation(err) {
+  return !!err && (err.code === '23505' || /UNIQUE constraint|duplicate key/i.test(err.message || ''));
+}
+
+/** 依設定選擇資料庫：有 Supabase 設定就用 Supabase，否則用本機 SQLite */
+function createStore(config) {
+  if (config.supabaseUrl && config.supabaseKey) {
+    const { SupabaseStore } = require('./supabase-store');
+    return new SupabaseStore({ url: config.supabaseUrl, key: config.supabaseKey });
+  }
+  return openDb(config.dbPath);
+}
+
+module.exports = { openDb, createStore, Store, DEFAULT_CATEGORIES, isUniqueViolation };

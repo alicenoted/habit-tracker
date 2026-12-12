@@ -23,7 +23,9 @@ function loadConfig(env = process.env) {
     lineChannelAccessToken: env.LINE_CHANNEL_ACCESS_TOKEN || '',
     dashboardPassword: env.DASHBOARD_PASSWORD || '',
     sessionSecret: env.SESSION_SECRET || '',
-    publicUrl: (env.PUBLIC_URL || '').replace(/\/+$/, ''),
+    publicUrl: (env.PUBLIC_URL || (env.VERCEL_PROJECT_PRODUCTION_URL ? `https://${env.VERCEL_PROJECT_PRODUCTION_URL}` : '')).replace(/\/+$/, ''),
+    supabaseUrl: env.SUPABASE_URL || '',
+    supabaseKey: env.SUPABASE_SECRET_KEY || env.SUPABASE_SERVICE_ROLE_KEY || '',
     allowedUserIds: (env.ALLOWED_USER_IDS || '').split(',').map((s) => s.trim()).filter(Boolean),
   };
 }

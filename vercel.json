@@ -1,0 +1,12 @@
+{
+  "$schema": "https://openapi.vercel.sh/vercel.json",
+  "framework": null,
+  "buildCommand": "",
+  "outputDirectory": "public",
+  "regions": ["hnd1"],
+  "rewrites": [
+    { "source": "/webhook", "destination": "/api" },
+    { "source": "/healthz", "destination": "/api" },
+    { "source": "/api/:path*", "destination": "/api" }
+  ]
+}
