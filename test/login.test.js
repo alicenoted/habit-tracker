@@ -105,3 +105,11 @@ test('密碼和 LINE 連結可以同時使用', async () => {
     assert.equal((await post(base, '/api/login-link', { token })).status, 200);
   });
 });
+
+test('直接貼網站連結給 Bot：回登入連結，不會存成紀錄', async () => {
+  await withServer({ password: '', allowedUserIds: ['U1'] }, async ({ app, store }) => {
+    const [msg] = await app.bot.handleEvent(textEvent('https://example.test/', 'U1'));
+    assert.match(msg.text, /10 分鐘內有效、只能用一次/);
+    assert.equal((await store.listRecords({})).length, 0);
+  });
+});

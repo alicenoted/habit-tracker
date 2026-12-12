@@ -164,6 +164,8 @@ function createBot({ store, tz = 'Asia/Taipei', publicUrl = '', allowedUserIds =
     if (['本月', '這個月', 'month'].includes(cmd)) return [await statsReply('month')];
     if (['分類', '類別', '關鍵字'].includes(cmd)) return [await categoriesReply()];
     if (['網址', '網頁', '連結', '登入', 'login', 'dashboard', 'web'].includes(cmd)) return [await loginReply(userId)];
+    // A bare link (e.g. the dashboard URL pasted into the chat) is never a habit entry.
+    if (/^https?:\/\/\S+$/i.test(raw.trim())) return [await loginReply(userId)];
     if (['我的id', 'myid', 'id'].includes(cmd)) return [text(`你的 LINE ID：\n${userId}`)];
     if (['復原', '取消', 'undo', '刪除上一筆', '刪掉上一筆'].includes(cmd)) {
       const last = await store.lastRecordOfUser(userId);
