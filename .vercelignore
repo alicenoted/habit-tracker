@@ -4,3 +4,4 @@ test
 demo.js
 Dockerfile
 .dockerignore
+supabase

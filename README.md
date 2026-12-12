@@ -47,62 +47,94 @@ npm run demo      # 產生 8 週示範資料，開 http://localhost:3000
 npm test          # 單元＋整合測試
 ```
 
-## 正式使用：部署步驟
+想用同一套測試驗證 Supabase 資料層，可以對**另一個測試用的** Supabase 專案跑（會清空資料表）：
+`TEST_SUPABASE_URL=... TEST_SUPABASE_KEY=... node --test --test-concurrency=1 test/bot.test.js test/api.test.js`
+
+## 正式使用：Vercel + Supabase（免費方案即可）
+
+```
+LINE ──webhook──▶ Vercel（東京 hnd1，有訊息才執行）──REST──▶ Supabase Postgres（東京）
+```
+
+資料表已建立在 Supabase 專案 `habit-tracker`（東京）。資料表開了 RLS 且沒有公開權限，**只有伺服器用的 secret key 讀得到**。
+建表 SQL 在 `supabase/schema.sql`，要重建或搬到別的專案時用。
 
 ### 1. 建立 LINE Bot
-1. 到 [LINE Official Account Manager](https://manager.line.biz/) 建立一個官方帳號（免費方案就夠用）
-2. 在官方帳號的「設定 → Messaging API」啟用 Messaging API（會連到 [LINE Developers](https://developers.line.biz/console/) 的 channel）
-3. 在 LINE Developers 的 channel 裡取得：
-   - **Basic settings → Channel secret** → `LINE_CHANNEL_SECRET`
-   - **Messaging API → Channel access token (long-lived) → Issue** → `LINE_CHANNEL_ACCESS_TOKEN`
-4. 在官方帳號「回應設定」把**自動回應訊息關掉**（不然每則訊息都會多一則罐頭回覆）
+1. 到 [LINE Official Account Manager](https://manager.line.biz/) 建立官方帳號（免費方案就夠用）
+2. 官方帳號「設定 → Messaging API」啟用 Messaging API
+3. 到 [LINE Developers](https://developers.line.biz/console/) 的 channel 取得：
+   - **Basic settings → Channel secret**
+   - **Messaging API → Channel access token (long-lived) → Issue**
+4. 官方帳號「回應設定」把**自動回應訊息關掉**
 
-> 免費方案每月有主動推播則數限制，但本服務只用「回覆訊息」（reply），不佔推播額度。
+> 本服務只用「回覆訊息」（reply），不佔免費方案的主動推播額度。
 
-### 2. 部署伺服器
+### 2. 取得 Supabase secret key
+Supabase 專案 `habit-tracker` → **Project Settings → API Keys** → **Secret keys**，複製 `sb_secret_...` 開頭的金鑰（舊版介面叫 `service_role`）。
+這把金鑰等於資料庫的萬能鑰匙，**只放進 Vercel 的環境變數，不要貼到任何其他地方**。
 
-需要一台**一直開著、有 HTTPS、有持久化硬碟**的主機（資料存在 SQLite 檔案）。任何能跑 Docker 或 Node.js 的平台都可以，例如 Zeabur、Railway、Fly.io、自己的 VPS／NAS。
+### 3. 在 Vercel 匯入專案
+1. [vercel.com/new](https://vercel.com/new) → Import `alicenoted/me-a-game`
+2. **Root Directory** 選 `habit-tracker`，Framework Preset 選 **Other**（其餘設定由 `vercel.json` 決定）
+3. **Environment Variables** 加入：
 
-- 用 Docker：本資料夾有 `Dockerfile`，資料庫在 `/data/habits.db`，**記得把持久化磁碟（volume）掛到 `/data`**，否則重新部署資料會消失
-- 不用 Docker：`npm start`，並設定 `DB_PATH` 到會保留的位置
+| 變數 | 值 |
+|---|---|
+| `SUPABASE_URL` | `https://cgxsjnfmwoleubgxpdof.supabase.co` |
+| `SUPABASE_SECRET_KEY` | 步驟 2 的 secret key |
+| `LINE_CHANNEL_SECRET` | 步驟 1 的 Channel secret |
+| `LINE_CHANNEL_ACCESS_TOKEN` | 步驟 1 的 access token |
+| `DASHBOARD_PASSWORD` | 自訂網頁登入密碼（**一定要設**） |
+| `NODEJS_HELPERS` | `0`（讓程式能讀到 LINE 簽章用的原始內容） |
+| `ALLOWED_USER_IDS` | 先留空，步驟 5 再填 |
 
-環境變數（見 `.env.example`）：
+4. Deploy。完成後打開 `https://<專案名>.vercel.app`，應該看到登入畫面
+
+> Vercel 只會部署 repo 的 `main` 分支當正式版，所以程式要先合併到 `main`。
+
+### 4. 設定 LINE Webhook
+LINE Developers → Messaging API → **Webhook URL** 填 `https://<專案名>.vercel.app/webhook` → **Verify** → 打開 **Use webhook**。
+要用正式網址（`<專案名>.vercel.app`），不要用每次部署產生的預覽網址，預覽網址有 Vercel 登入保護，LINE 進不去。
+
+### 5. 鎖定只有你能用
+加 Bot 好友，傳「我的ID」，把回覆的 ID 填進 Vercel 的 `ALLOWED_USER_IDS`，然後到 Deployments 按 **Redeploy**（環境變數要重新部署才生效）。
+
+### 其他部署方式
+也可以自己架（Docker / VPS / NAS）：不設 Supabase 變數時會改用本機 SQLite（`DB_PATH`），需要持久化硬碟；資料夾裡有 `Dockerfile`（資料在 `/data`）。
+
+### 環境變數一覽
 
 | 變數 | 說明 |
 |---|---|
-| `LINE_CHANNEL_SECRET` | 必填，驗證 webhook 是 LINE 送來的 |
-| `LINE_CHANNEL_ACCESS_TOKEN` | 必填，用來回覆訊息 |
-| `DASHBOARD_PASSWORD` | **強烈建議**，網頁登入密碼；沒設的話網頁任何人都看得到 |
-| `SESSION_SECRET` | 建議，隨機長字串（`openssl rand -hex 32`） |
-| `PUBLIC_URL` | 你的服務網址，LINE 傳「網址」時回覆 |
-| `ALLOWED_USER_IDS` | 建議，只允許這些 LINE ID 記錄（傳「我的ID」給 Bot 取得） |
+| `LINE_CHANNEL_SECRET` / `LINE_CHANNEL_ACCESS_TOKEN` | 必填 |
+| `DASHBOARD_PASSWORD` | 強烈建議，沒設的話網頁任何人都看得到 |
+| `SUPABASE_URL` / `SUPABASE_SECRET_KEY` | 用 Supabase 時必填（也接受舊名 `SUPABASE_SERVICE_ROLE_KEY`） |
+| `ALLOWED_USER_IDS` | 只允許這些 LINE ID 記錄，逗號分隔 |
+| `PUBLIC_URL` | LINE 傳「網址」時回覆的網址；Vercel 上會自動用正式網址 |
+| `SESSION_SECRET` | 選填，簽登入 cookie 用；沒設會由密碼與 LINE secret 推導 |
 | `TIMEZONE` | 預設 `Asia/Taipei` |
-| `DB_PATH` / `PORT` | 預設 `./data/habits.db` / `3000` |
-
-### 3. 設定 Webhook
-1. LINE Developers → Messaging API → **Webhook URL** 填 `https://你的網址/webhook` → 按 **Verify** 應該顯示成功
-2. 打開 **Use webhook**
-3. 用 QR code 加 Bot 好友，傳「說明」試試
-4. 傳「我的ID」，把 ID 填進 `ALLOWED_USER_IDS` 後重啟，從此只有你能記錄
+| `DB_PATH` / `PORT` | 自架用，預設 `./data/habits.db` / `3000` |
 
 ### 本機接 LINE 測試
-LINE 只能打 HTTPS 公開網址，本機開發可以用 [Cloudflare Tunnel](https://developers.cloudflare.com/cloudflare-one/connections/connect-networks/) 或 ngrok：
-
 ```bash
-cp .env.example .env    # 填入 LINE 金鑰與密碼
-npm run dev             # 改檔自動重啟
-cloudflared tunnel --url http://localhost:3000   # 把產生的網址 + /webhook 填到 LINE
+cp .env.example .env    # 填入 LINE 金鑰與密碼（可不填 Supabase，改用本機 SQLite）
+npm run dev
+cloudflared tunnel --url http://localhost:3000   # 產生的網址 + /webhook 填到 LINE
 ```
 
 ## 專案結構
 
 ```
-server.js         進入點
+server.js         進入點（自架）
+api/index.js      進入點（Vercel）
+vercel.json       Vercel 設定（東京機房、路由）
+supabase/schema.sql  Supabase 建表 SQL
 demo.js           試玩模式（記憶體資料庫＋示範資料）
 src/parser.js     把一句話解析成：分類、時間、時長、金額、備註
 src/bot.js        LINE 對話邏輯（指令、快速回覆按鈕、改分類、復原）
 src/line.js       LINE 簽章驗證與回覆 API
-src/db.js         SQLite 資料表與存取（預設分類在這裡）
+src/db.js         本機 SQLite 資料層（預設分類在這裡）＋選擇資料庫
+src/supabase-store.js  Supabase 資料層（REST API，同樣的介面）
 src/stats.js      統計：本週／上週／本月次數、平均間隔、每日熱度
 src/app.js        HTTP 路由：/webhook、/api/*、靜態網頁
 src/auth.js       網頁密碼登入（簽章 cookie）
@@ -124,4 +156,5 @@ test/             node --test 測試
 
 ## 備份
 
-資料都在一個 SQLite 檔（`DB_PATH`），定期複製這個檔案即可備份。
+Supabase：在 Supabase 的 Table Editor 可以直接看資料、匯出 CSV（免費方案沒有自動備份）。
+自架 SQLite：資料都在一個檔案（`DB_PATH`），定期複製即可。
